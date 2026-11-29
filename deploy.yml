@@ -1,0 +1,47 @@
+name: Deploy
+on:
+  push: { branches: [develop], tags: ["v*"] }
+permissions: { contents: read, id-token: write }   # Workload Identity Federation : aucune clé JSON dans le dépôt
+jobs:
+  staging:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: google-github-actions/auth@v2
+        with: { workload_identity_provider: "${{ secrets.WIF_PROVIDER }}", service_account: "${{ secrets.DEPLOY_SA }}" }
+      - run: npm install --no-audit --no-fund --prefix functions && npm install --no-audit --no-fund --prefix web
+      - run: npm run build --prefix web
+        env:
+          VITE_FIREBASE_API_KEY: AIzaSyC1pMt-T6mUQLdVypSKdqyGITZQJDXMCVo
+          VITE_FIREBASE_AUTH_DOMAIN: appli-gestion-hotel-6e387.firebaseapp.com
+          VITE_FIREBASE_PROJECT_ID: appli-gestion-hotel-6e387
+          VITE_FIREBASE_STORAGE_BUCKET: appli-gestion-hotel-6e387.firebasestorage.app
+          VITE_FIREBASE_MESSAGING_SENDER_ID: 96432059262
+          VITE_FIREBASE_APP_ID: 1:96432059262:web:4fcd43999c3f7be052b92f
+          VITE_APPCHECK_SITE_KEY: ${{ vars.VITE_APPCHECK_SITE_KEY || '' }}
+      - run: npx -y firebase-tools deploy --project staging --only hosting,functions,firestore,storage
+  production:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: production        # configurer « Required reviewers » dans GitHub pour l'approbation
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: google-github-actions/auth@v2
+        with: { workload_identity_provider: "${{ secrets.WIF_PROVIDER }}", service_account: "${{ secrets.DEPLOY_SA }}" }
+      - run: npm install --no-audit --no-fund --prefix functions && npm install --no-audit --no-fund --prefix web
+      - run: npm run build --prefix web
+        env:
+          VITE_FIREBASE_API_KEY: AIzaSyC1pMt-T6mUQLdVypSKdqyGITZQJDXMCVo
+          VITE_FIREBASE_AUTH_DOMAIN: appli-gestion-hotel-6e387.firebaseapp.com
+          VITE_FIREBASE_PROJECT_ID: appli-gestion-hotel-6e387
+          VITE_FIREBASE_STORAGE_BUCKET: appli-gestion-hotel-6e387.firebasestorage.app
+          VITE_FIREBASE_MESSAGING_SENDER_ID: 96432059262
+          VITE_FIREBASE_APP_ID: 1:96432059262:web:4fcd43999c3f7be052b92f
+          VITE_APPCHECK_SITE_KEY: ${{ vars.VITE_APPCHECK_SITE_KEY || '' }}
+      - run: npx -y firebase-tools deploy --project production --only hosting,functions,firestore,storage

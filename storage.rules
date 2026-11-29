@@ -1,0 +1,8 @@
+rules_version = '2';
+// Aucun accès client direct : les fichiers (rapports, cachets, justificatifs) passent par Cloud Functions
+// (URL signées temporaires). Refus par défaut.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} { allow read, write: if false; }
+  }
+}

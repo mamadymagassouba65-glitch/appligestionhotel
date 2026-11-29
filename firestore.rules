@@ -1,0 +1,96 @@
+rules_version = '2';
+// Refus par défaut. Les permissions sont stockées dans memberships/{uid}.permissions[hotelId]
+// et ne sont modifiables QUE par Cloud Functions (changeUserRole).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function membership() { return get(/databases/$(database)/documents/memberships/$(request.auth.uid)).data; }
+    function hasMembership() { return signedIn() && exists(/databases/$(database)/documents/memberships/$(request.auth.uid)); }
+    function can(hotelId, perm) {
+      return hasMembership()
+        && membership().status == 'active'
+        && (hotelId in membership().permissions)
+        && (perm in membership().permissions[hotelId] || '*' in membership().permissions[hotelId]);
+    }
+    function sameHotel() { return request.resource.data.hotelId == resource.data.hotelId; }
+
+    match /memberships/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'locale']);
+      allow create, delete: if false;
+    }
+    match /hotels/{hotelId} {
+      allow read: if can(hotelId, 'dashboard.view');
+      allow write: if false;
+    }
+    match /roles/{id} { allow read: if signedIn(); allow write: if false; }
+    match /permissions/{id} { allow read: if signedIn(); allow write: if false; }
+    match /tenants/{id} { allow read, write: if false; }
+
+    // Référentiels : écriture directe autorisée avec permission + hotelId vérifié
+    match /rooms/{id} {
+      allow read: if can(resource.data.hotelId, 'rooms.view');
+      allow create: if can(request.resource.data.hotelId, 'rooms.manage_status');
+      allow update: if can(resource.data.hotelId, 'rooms.manage_status') && sameHotel();
+      allow delete: if false;
+    }
+    match /roomCategories/{id} {
+      allow read: if can(resource.data.hotelId, 'rooms.view');
+      allow create: if can(request.resource.data.hotelId, 'settings.manage');
+      allow update: if can(resource.data.hotelId, 'settings.manage') && sameHotel();
+      allow delete: if false;
+    }
+    match /guests/{id} {
+      allow read: if can(resource.data.hotelId, 'guests.view');
+      allow create: if can(request.resource.data.hotelId, 'guests.manage');
+      allow update: if can(resource.data.hotelId, 'guests.manage') && sameHotel();
+      allow delete: if false;
+    }
+    match /products/{id} {
+      allow read: if can(resource.data.hotelId, 'inventory.view');
+      allow create: if can(request.resource.data.hotelId, 'inventory.manage');
+      allow update: if can(resource.data.hotelId, 'inventory.manage') && sameHotel();
+      allow delete: if false;
+    }
+    match /suppliers/{id} {
+      allow read: if can(resource.data.hotelId, 'inventory.view');
+      allow create: if can(request.resource.data.hotelId, 'inventory.manage');
+      allow update: if can(resource.data.hotelId, 'inventory.manage') && sameHotel();
+      allow delete: if false;
+    }
+    match /maintenanceTickets/{id} {
+      allow read: if can(resource.data.hotelId, 'maintenance.view');
+      allow create: if can(request.resource.data.hotelId, 'maintenance.manage');
+      allow update: if can(resource.data.hotelId, 'maintenance.manage') && sameHotel();
+      allow delete: if false;
+    }
+
+    // Collections critiques : lecture seule côté client, mutations par Cloud Functions
+    match /reservations/{id} { allow read: if can(resource.data.hotelId, 'reservations.view'); allow write: if false; }
+    match /folios/{id}       { allow read: if can(resource.data.hotelId, 'finance.invoice.view'); allow write: if false; }
+    match /invoices/{id}     { allow read: if can(resource.data.hotelId, 'finance.invoice.view'); allow write: if false; }
+    match /payments/{id}     { allow read: if can(resource.data.hotelId, 'finance.invoice.view'); allow write: if false; }
+    match /expenses/{id}     { allow read: if can(resource.data.hotelId, 'expenses.view'); allow write: if false; }
+    match /cashSessions/{id} { allow read: if can(resource.data.hotelId, 'finance.invoice.view'); allow write: if false; }
+    match /cashMovements/{id}{ allow read: if can(resource.data.hotelId, 'finance.invoice.view'); allow write: if false; }
+    match /stockMovements/{id}{ allow read: if can(resource.data.hotelId, 'inventory.view'); allow write: if false; }
+    match /employees/{id}    { allow read: if can(resource.data.hotelId, 'hr.view'); allow write: if false; }
+    match /documentAssets/{id}{ allow read: if can(resource.data.hotelId, 'branding.assets.manage'); allow write: if false; }
+    match /reports/{id}      { allow read: if can(resource.data.hotelId, 'reports.view'); allow write: if false; }
+    match /auditLogs/{id}    { allow read: if can(resource.data.hotelId, 'auditlogs.view'); allow write: if false; }
+    match /appSettings/{id}  { allow read: if can(resource.data.hotelId, 'settings.manage'); allow write: if false; }
+    match /notifications/{id} {
+      allow read: if signedIn() && resource.data.recipientUid == request.auth.uid;
+      allow update: if signedIn() && resource.data.recipientUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']);
+      allow create, delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

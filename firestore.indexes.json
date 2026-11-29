@@ -1,0 +1,19 @@
+{
+  "indexes": [
+    { "collectionGroup": "reservations", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "hotelId", "order": "ASCENDING" }, { "fieldPath": "checkIn", "order": "ASCENDING" } ] },
+    { "collectionGroup": "reservations", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "roomId", "order": "ASCENDING" }, { "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "checkOut", "order": "ASCENDING" } ] },
+    { "collectionGroup": "invoices", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "hotelId", "order": "ASCENDING" }, { "fieldPath": "issuedAt", "order": "DESCENDING" } ] },
+    { "collectionGroup": "payments", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "hotelId", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "ASCENDING" } ] },
+    { "collectionGroup": "expenses", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "hotelId", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "DESCENDING" } ] },
+    { "collectionGroup": "auditLogs", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "hotelId", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "DESCENDING" } ] },
+    { "collectionGroup": "reports", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "hotelId", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "DESCENDING" } ] }
+  ],
+  "fieldOverrides": []
+}
