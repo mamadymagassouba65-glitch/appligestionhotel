@@ -1,10 +1,30 @@
 <!doctype html>
 <html lang="fr">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#17445F" />
-    <title>HMS — Gestion hôtelière</title>
-  </head>
-  <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Réservation en ligne</title>
+  <meta name="description" content="Réservez votre séjour en direct, au meilleur prix.">
+  <meta name="theme-color" content="#14324a">
+  <link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/booking.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap row between">
+      <a href="/" class="logo" id="siteTitle">🏨 Réservation en ligne</a>
+      <nav class="row">
+        <a href="#" id="myBookingLink">Ma réservation</a>
+        <a href="/admin/" class="muted small">Espace professionnel</a>
+      </nav>
+    </div>
+  </header>
+  <main id="site" class="wrap"><div class="spinner" role="status" aria-label="Chargement"></div></main>
+  <footer class="site-footer wrap muted small">
+    Paiement sécurisé · Données hébergées dans l'Union européenne ·
+    <a href="/confidentialite.html">Confidentialité</a>
+  </footer>
+  <script type="module" src="/js/booking.js"></script>
+</body>
 </html>

@@ -1,8 +1,37 @@
 rules_version = '2';
-// Aucun accès client direct : les fichiers (rapports, cachets, justificatifs) passent par Cloud Functions
-// (URL signées temporaires). Refus par défaut.
+
+// Règles Cloud Storage
+//  hotels/{hotelId}/public/**   photos (lecture publique, écriture gérant)
+//  hotels/{hotelId}/invoices/** factures PDF (écrites par les Cloud Functions)
+//  hotels/{hotelId}/private/**  pièces d'identité, photos de pannes
 service firebase.storage {
   match /b/{bucket}/o {
-    match /{allPaths=**} { allow read, write: if false; }
+
+    function roleIn(hotelId) {
+      return request.auth != null ? request.auth.token.get('roles', {}).get(hotelId, '') : '';
+    }
+    function hasRole(hotelId, roles) {
+      return roleIn(hotelId) in roles;
+    }
+    function isImage() {
+      return request.resource.contentType.matches('image/.*')
+          && request.resource.size < 5 * 1024 * 1024;
+    }
+
+    match /hotels/{hotelId}/public/{allPaths=**} {
+      allow read: if true;
+      allow write: if hasRole(hotelId, ['owner']) && (request.resource == null || isImage());
+    }
+
+    match /hotels/{hotelId}/invoices/{allPaths=**} {
+      allow read: if hasRole(hotelId, ['owner', 'reception', 'accountant']);
+      allow write: if false;
+    }
+
+    match /hotels/{hotelId}/private/{allPaths=**} {
+      allow read: if hasRole(hotelId, ['owner', 'reception', 'maintenance', 'housekeeping']);
+      allow write: if hasRole(hotelId, ['owner', 'reception', 'maintenance', 'housekeeping'])
+                   && (request.resource == null || isImage());
+    }
   }
 }

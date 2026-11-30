@@ -1,96 +1,130 @@
 rules_version = '2';
-// Refus par défaut. Les permissions sont stockées dans memberships/{uid}.permissions[hotelId]
-// et ne sont modifiables QUE par Cloud Functions (changeUserRole).
+
+// =============================================================================
+// Règles de sécurité Firestore — Application de gestion hôtelière
+// Principe : tout est refusé par défaut. Les rôles sont lus dans les
+// custom claims Firebase Auth : request.auth.token.roles = { hotelId: role }
+// Rôles : owner | reception | housekeeping | maintenance | accountant
+// Les écritures critiques (disponibilités, paiements, factures, prestations,
+// journal d'audit, statut des réservations) passent par les Cloud Functions.
+// =============================================================================
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function signedIn() { return request.auth != null; }
-    function membership() { return get(/databases/$(database)/documents/memberships/$(request.auth.uid)).data; }
-    function hasMembership() { return signedIn() && exists(/databases/$(database)/documents/memberships/$(request.auth.uid)); }
-    function can(hotelId, perm) {
-      return hasMembership()
-        && membership().status == 'active'
-        && (hotelId in membership().permissions)
-        && (perm in membership().permissions[hotelId] || '*' in membership().permissions[hotelId]);
+    function signedIn() {
+      return request.auth != null;
     }
-    function sameHotel() { return request.resource.data.hotelId == resource.data.hotelId; }
+    function roleIn(hotelId) {
+      return signedIn() ? request.auth.token.get('roles', {}).get(hotelId, '') : '';
+    }
+    function hasRole(hotelId, roles) {
+      return roleIn(hotelId) in roles;
+    }
+    function isStaff(hotelId) {
+      return hasRole(hotelId, ['owner', 'reception', 'housekeeping', 'maintenance', 'accountant']);
+    }
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
 
-    match /memberships/{uid} {
-      allow read: if signedIn() && request.auth.uid == uid;
-      allow write: if false;
-    }
+    // ---------------------------------------------------------------- Utilisateurs
     match /users/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
+      // Seuls nom et téléphone sont modifiables par l'utilisateur lui-même.
       allow update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'locale']);
+                    && onlyChanges(['displayName', 'phone', 'updatedAt']);
       allow create, delete: if false;
     }
+
+    // ---------------------------------------------------------------- Établissements
     match /hotels/{hotelId} {
-      allow read: if can(hotelId, 'dashboard.view');
-      allow write: if false;
-    }
-    match /roles/{id} { allow read: if signedIn(); allow write: if false; }
-    match /permissions/{id} { allow read: if signedIn(); allow write: if false; }
-    match /tenants/{id} { allow read, write: if false; }
+      // Les fiches publiées sont visibles par le site de réservation.
+      allow read: if isStaff(hotelId) || resource.data.get('published', false) == true;
+      allow update: if hasRole(hotelId, ['owner'])
+                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerUid', 'createdAt']);
+      allow create, delete: if false; // création via la fonction createHotel
 
-    // Référentiels : écriture directe autorisée avec permission + hotelId vérifié
-    match /rooms/{id} {
-      allow read: if can(resource.data.hotelId, 'rooms.view');
-      allow create: if can(request.resource.data.hotelId, 'rooms.manage_status');
-      allow update: if can(resource.data.hotelId, 'rooms.manage_status') && sameHotel();
-      allow delete: if false;
-    }
-    match /roomCategories/{id} {
-      allow read: if can(resource.data.hotelId, 'rooms.view');
-      allow create: if can(request.resource.data.hotelId, 'settings.manage');
-      allow update: if can(resource.data.hotelId, 'settings.manage') && sameHotel();
-      allow delete: if false;
-    }
-    match /guests/{id} {
-      allow read: if can(resource.data.hotelId, 'guests.view');
-      allow create: if can(request.resource.data.hotelId, 'guests.manage');
-      allow update: if can(resource.data.hotelId, 'guests.manage') && sameHotel();
-      allow delete: if false;
-    }
-    match /products/{id} {
-      allow read: if can(resource.data.hotelId, 'inventory.view');
-      allow create: if can(request.resource.data.hotelId, 'inventory.manage');
-      allow update: if can(resource.data.hotelId, 'inventory.manage') && sameHotel();
-      allow delete: if false;
-    }
-    match /suppliers/{id} {
-      allow read: if can(resource.data.hotelId, 'inventory.view');
-      allow create: if can(request.resource.data.hotelId, 'inventory.manage');
-      allow update: if can(resource.data.hotelId, 'inventory.manage') && sameHotel();
-      allow delete: if false;
-    }
-    match /maintenanceTickets/{id} {
-      allow read: if can(resource.data.hotelId, 'maintenance.view');
-      allow create: if can(request.resource.data.hotelId, 'maintenance.manage');
-      allow update: if can(resource.data.hotelId, 'maintenance.manage') && sameHotel();
-      allow delete: if false;
+      match /roomTypes/{id} {
+        allow read: if true; // affiché sur le site public
+        allow write: if hasRole(hotelId, ['owner']);
+      }
+
+      match /seasons/{id} {
+        allow read: if true;
+        allow write: if hasRole(hotelId, ['owner']);
+      }
+
+      match /rooms/{roomId} {
+        allow read: if isStaff(hotelId);
+        allow create, delete: if hasRole(hotelId, ['owner']);
+        allow update: if hasRole(hotelId, ['owner', 'reception'])
+                      || (hasRole(hotelId, ['housekeeping', 'maintenance'])
+                          && onlyChanges(['status', 'housekeeper', 'statusNote', 'updatedAt']));
+      }
+
+      match /reservations/{resId} {
+        // Le personnel d'étage et de maintenance voit les arrivées / départs.
+        allow read: if isStaff(hotelId);
+        // Modifications libres limitées aux champs non financiers.
+        allow update: if hasRole(hotelId, ['owner', 'reception'])
+                      && onlyChanges(['notes', 'guestPhone', 'specialRequests', 'updatedAt']);
+        allow create, delete: if false; // createReservation / cancelReservation
+
+        match /charges/{chargeId} {
+          allow read: if hasRole(hotelId, ['owner', 'reception', 'accountant']);
+          allow write: if false; // addCharge
+        }
+      }
+
+      match /availability/{date} {
+        allow read: if isStaff(hotelId);
+        allow write: if false;
+      }
+
+      match /guests/{guestId} {
+        allow read, create, update: if hasRole(hotelId, ['owner', 'reception']);
+        allow delete: if false; // anonymizeGuest (RGPD)
+      }
+
+      match /payments/{id} {
+        allow read: if hasRole(hotelId, ['owner', 'reception', 'accountant']);
+        allow write: if false;
+      }
+
+      match /invoices/{id} {
+        allow read: if hasRole(hotelId, ['owner', 'reception', 'accountant']);
+        allow write: if false;
+      }
+
+      match /maintenance/{id} {
+        allow read: if isStaff(hotelId);
+        allow create: if isStaff(hotelId)
+                      && request.resource.data.reportedBy == request.auth.uid;
+        allow update: if hasRole(hotelId, ['owner', 'reception', 'maintenance']);
+        allow delete: if hasRole(hotelId, ['owner']);
+      }
+
+      match /staff/{uid} {
+        allow read: if isStaff(hotelId);
+        allow write: if false; // inviteStaff / removeStaff
+      }
+
+      match /auditLogs/{id} {
+        allow read: if hasRole(hotelId, ['owner']);
+        allow write: if false;
+      }
+
+      match /counters/{id} {
+        allow read, write: if false;
+      }
     }
 
-    // Collections critiques : lecture seule côté client, mutations par Cloud Functions
-    match /reservations/{id} { allow read: if can(resource.data.hotelId, 'reservations.view'); allow write: if false; }
-    match /folios/{id}       { allow read: if can(resource.data.hotelId, 'finance.invoice.view'); allow write: if false; }
-    match /invoices/{id}     { allow read: if can(resource.data.hotelId, 'finance.invoice.view'); allow write: if false; }
-    match /payments/{id}     { allow read: if can(resource.data.hotelId, 'finance.invoice.view'); allow write: if false; }
-    match /expenses/{id}     { allow read: if can(resource.data.hotelId, 'expenses.view'); allow write: if false; }
-    match /cashSessions/{id} { allow read: if can(resource.data.hotelId, 'finance.invoice.view'); allow write: if false; }
-    match /cashMovements/{id}{ allow read: if can(resource.data.hotelId, 'finance.invoice.view'); allow write: if false; }
-    match /stockMovements/{id}{ allow read: if can(resource.data.hotelId, 'inventory.view'); allow write: if false; }
-    match /employees/{id}    { allow read: if can(resource.data.hotelId, 'hr.view'); allow write: if false; }
-    match /documentAssets/{id}{ allow read: if can(resource.data.hotelId, 'branding.assets.manage'); allow write: if false; }
-    match /reports/{id}      { allow read: if can(resource.data.hotelId, 'reports.view'); allow write: if false; }
-    match /auditLogs/{id}    { allow read: if can(resource.data.hotelId, 'auditlogs.view'); allow write: if false; }
-    match /appSettings/{id}  { allow read: if can(resource.data.hotelId, 'settings.manage'); allow write: if false; }
-    match /notifications/{id} {
-      allow read: if signedIn() && resource.data.recipientUid == request.auth.uid;
-      allow update: if signedIn() && resource.data.recipientUid == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']);
-      allow create, delete: if false;
+    // File d'attente de l'extension « Trigger Email » : serveur uniquement.
+    match /mail/{id} {
+      allow read, write: if false;
     }
-    match /{document=**} { allow read, write: if false; }
+    match /invites/{id} {
+      allow read, write: if false;
+    }
   }
 }

@@ -1,1 +1,6 @@
-{ "projects": { "default": "appli-gestion-hotel-6e387", "staging": "appli-gestion-hotel-6e387", "production": "appli-gestion-hotel-6e387" } }
+{
+  "projects": {
+    "default": "appli-gestion-hotel-6e387",
+    "prod": "appli-gestion-hotel-6e387"
+  }
+}
